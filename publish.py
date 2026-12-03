@@ -53,8 +53,22 @@ def wait_ready(container_id, token):
     raise RuntimeError(f"container {container_id} not ready in time")
 
 
+def image_url(item, media_base):
+    """Queue image -> public URL Threads can fetch.
+
+    "https://..."  used as is
+    "drive:<ID>"   Google Drive file shared "anyone with the link"
+    "name.jpg"     file in media/ (only works if the repo is public)
+    """
+    if item.startswith(("http://", "https://")):
+        return item
+    if item.startswith("drive:"):
+        return f"https://drive.usercontent.google.com/download?id={item[6:]}&export=download"
+    return f"{media_base}/{urllib.parse.quote(item)}"
+
+
 def publish(post, token, user_id, media_base):
-    urls = [f"{media_base}/{urllib.parse.quote(f)}" for f in post.get("images", [])]
+    urls = [image_url(i, media_base) for i in post.get("images", [])]
     text = post.get("text", "")
 
     if len(urls) == 0:
