@@ -1,0 +1,31 @@
+name: Refresh Threads token
+
+# Long-lived Threads tokens last 60 days; refreshing extends them.
+on:
+  schedule:
+    - cron: "0 6 */10 * *"   # every ~10 days
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refresh and store
+        env:
+          THREADS_TOKEN: ${{ secrets.THREADS_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          REPO: ${{ github.repository }}
+        run: |
+          resp=$(curl -sf "https://graph.threads.net/refresh_access_token?grant_type=th_refresh_token&access_token=${THREADS_TOKEN}")
+          new=$(echo "$resp" | python3 -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')
+          echo "::add-mask::$new"
+          days=$(echo "$resp" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("expires_in",0)//86400)')
+          echo "Token valid for ~${days} more days"
+          if [ "$new" != "$THREADS_TOKEN" ]; then
+            if [ -n "$GH_TOKEN" ]; then
+              gh secret set THREADS_TOKEN --repo "$REPO" --body "$new"
+              echo "Secret THREADS_TOKEN updated"
+            else
+              echo "::warning::Token changed but GH_PAT is not set; update THREADS_TOKEN by hand"
+            fi
+          fi
