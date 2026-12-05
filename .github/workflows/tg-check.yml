@@ -15,7 +15,11 @@ jobs:
         run: |
           python3 - <<'EOF'
           import json, os, urllib.request
-          t = os.environ["TG"]
+          import re
+          m = re.search(r"\d+:[A-Za-z0-9_-]{30,}", os.environ["TG"])
+          if not m:
+              raise SystemExit("secret does not contain a bot token like 123456:ABC...")
+          t = m.group(0)
           def call(m, **p):
               url = f"https://api.telegram.org/bot{t}/{m}"
               req = urllib.request.Request(url, data=json.dumps(p).encode(), headers={"Content-Type": "application/json"})

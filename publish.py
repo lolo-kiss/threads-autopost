@@ -145,7 +145,9 @@ def main():
     dry = os.environ.get("DRY_RUN") == "1"
     max_per_run = int(os.environ.get("MAX_PER_RUN", "1"))
     token = os.environ.get("THREADS_TOKEN", "")
-    tg_token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    import re
+    _m = re.search(r"\d+:[A-Za-z0-9_-]{30,}", os.environ.get("TELEGRAM_BOT_TOKEN", ""))
+    tg_token = _m.group(0) if _m else ""
     tg_chat = os.environ.get("TELEGRAM_CHAT_ID", "")
     repo = os.environ.get("GITHUB_REPOSITORY", "OWNER/REPO")
     branch = os.environ.get("MEDIA_BRANCH", "main")
