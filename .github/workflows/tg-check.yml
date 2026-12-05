@@ -1,0 +1,42 @@
+name: Telegram check
+
+# Manual: shows which bot the token belongs to and which chats/channels it was added to.
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Bot info and chats
+        env:
+          TG: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TGBOT }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, urllib.request
+          t = os.environ["TG"]
+          def call(m, **p):
+              url = f"https://api.telegram.org/bot{t}/{m}"
+              req = urllib.request.Request(url, data=json.dumps(p).encode(), headers={"Content-Type": "application/json"})
+              try:
+                  return json.load(urllib.request.urlopen(req, timeout=30))
+              except urllib.error.HTTPError as e:
+                  return json.loads(e.read().decode())
+          me = call("getMe")
+          print("bot:", me.get("result", {}).get("username"), "ok" if me.get("ok") else me)
+          seen = {}
+          for u in call("getUpdates", allowed_updates=["my_chat_member", "channel_post", "message"]).get("result", []):
+              for k in ("my_chat_member", "channel_post", "message"):
+                  if k in u:
+                      c = u[k]["chat"]
+                      st = u[k].get("new_chat_member", {}).get("status", "")
+                      seen[c["id"]] = (c.get("type"), c.get("title") or c.get("username"), c.get("username"), st or seen.get(c["id"], ("", "", "", ""))[3])
+          for cid, (typ, title, uname, st) in seen.items():
+              print(f"chat: id={cid} type={typ} title={title!r} username={uname} bot_status={st}")
+          if not seen:
+              print("no chats seen yet (add the bot as channel admin, or post something in the channel, then rerun)")
+          chat = os.environ.get("CHAT")
+          if chat:
+              print("configured chat:", call("getChat", chat_id=chat).get("result", {}).get("title"))
+          EOF
