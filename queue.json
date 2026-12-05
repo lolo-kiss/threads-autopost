@@ -20,6 +20,10 @@
     "images": [
       "IMG20261203173748.jpg"
     ],
-    "status": "pending"
+    "status": "posted",
+    "done": {
+      "telegram": "424"
+    },
+    "posted_at": "2026-12-05T08:13:47+00:00"
   }
 ]
