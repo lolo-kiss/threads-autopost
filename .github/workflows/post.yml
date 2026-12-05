@@ -23,6 +23,8 @@ jobs:
       - name: Publish due posts
         env:
           THREADS_TOKEN: ${{ secrets.THREADS_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python publish.py
       - name: Save queue state
         if: always()

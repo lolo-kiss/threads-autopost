@@ -92,10 +92,61 @@ def publish(post, token, user_id, media_base):
     return res["id"]
 
 
+TG_API = "https://api.telegram.org/bot{token}/{method}"
+TG_CAPTION_MAX = 1024
+
+
+def tg(token, method, payload):
+    req = urllib.request.Request(
+        TG_API.format(token=token, method=method),
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            res = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"telegram {method} -> HTTP {e.code}: {e.read().decode(errors='replace')}") from None
+    if not res.get("ok"):
+        raise RuntimeError(f"telegram {method}: {res}")
+    return res["result"]
+
+
+def publish_telegram(post, token, chat_id, media_base):
+    """Photo(s) with caption; if the text is longer than a caption allows,
+    send the photo(s) first and the text as a separate message."""
+    urls = [image_url(i, media_base) for i in post.get("images", [])]
+    text = post.get("tg_text") or post.get("text", "")
+    fits = len(text) <= TG_CAPTION_MAX
+
+    if not urls:
+        msg = tg(token, "sendMessage", {"chat_id": chat_id, "text": text})
+        return str(msg["message_id"])
+
+    caption = text if fits else ""
+    if len(urls) == 1:
+        msg = tg(token, "sendPhoto", {"chat_id": chat_id, "photo": urls[0], "caption": caption})
+        first_id = msg["message_id"]
+    else:
+        media = [{"type": "photo", "media": u} for u in urls[:10]]
+        if caption:
+            media[0]["caption"] = caption
+        msgs = tg(token, "sendMediaGroup", {"chat_id": chat_id, "media": media})
+        first_id = msgs[0]["message_id"]
+
+    if not fits:
+        for i in range(0, len(text), 4096):
+            tg(token, "sendMessage", {"chat_id": chat_id, "text": text[i:i + 4096]})
+    return str(first_id)
+
+
 def main():
     dry = os.environ.get("DRY_RUN") == "1"
     max_per_run = int(os.environ.get("MAX_PER_RUN", "1"))
     token = os.environ.get("THREADS_TOKEN", "")
+    tg_token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    tg_chat = os.environ.get("TELEGRAM_CHAT_ID", "")
     repo = os.environ.get("GITHUB_REPOSITORY", "OWNER/REPO")
     branch = os.environ.get("MEDIA_BRANCH", "main")
     media_base = f"https://raw.githubusercontent.com/{repo}/{branch}/media"
@@ -111,32 +162,47 @@ def main():
     if not due:
         print("Nothing due.")
         return 0
-    if not dry and not token:
-        print("THREADS_TOKEN is not set", file=sys.stderr)
-        return 1
 
-    user_id = "me"
-    if not dry:
-        user_id = api("GET", "me", {"fields": "id,username", "access_token": token})["id"]
-
+    threads_user = None
     failed = False
     for post in due[:max_per_run]:
-        print(f"Posting {post['id']} ({post['time']}): {post.get('text', '')[:60]!r}, {len(post.get('images', []))} image(s)")
+        targets = post.get("targets", ["threads"])
+        done = post.setdefault("done", {})
+        print(f"Posting {post['id']} ({post['time']}) -> {targets}: {post.get('text', '')[:60]!r}, {len(post.get('images', []))} image(s)")
         if dry:
             continue
-        try:
-            post["post_id"] = publish(post, token, user_id, media_base)
+        errors = []
+        for target in targets:
+            if target in done:
+                continue
+            try:
+                if target == "threads":
+                    if not token:
+                        raise RuntimeError("THREADS_TOKEN is not set")
+                    if threads_user is None:
+                        threads_user = api("GET", "me", {"fields": "id", "access_token": token})["id"]
+                    done[target] = publish(post, token, threads_user, media_base)
+                elif target == "telegram":
+                    if not (tg_token and tg_chat):
+                        raise RuntimeError("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set")
+                    done[target] = publish_telegram(post, tg_token, tg_chat, media_base)
+                else:
+                    raise RuntimeError(f"unknown target {target}")
+                print(f"  -> {target}: {done[target]}")
+            except Exception as e:  # keep going, record the error
+                errors.append(f"{target}: {e}")
+                print(f"  !! {target}: {e}", file=sys.stderr)
+
+        if errors:
+            post["attempts"] = post.get("attempts", 0) + 1
+            post["error"] = " | ".join(errors)[:500]
+            if post["attempts"] >= MAX_ATTEMPTS:
+                post["status"] = "failed"
+            failed = True
+        else:
             post["status"] = "posted"
             post["posted_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             post.pop("error", None)
-            print(f"  -> published {post['post_id']}")
-        except Exception as e:  # keep the queue moving, record the error
-            post["attempts"] = post.get("attempts", 0) + 1
-            post["error"] = str(e)[:500]
-            if post["attempts"] >= MAX_ATTEMPTS:
-                post["status"] = "failed"
-            print(f"  !! {e}", file=sys.stderr)
-            failed = True
 
     if not dry:
         QUEUE.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
