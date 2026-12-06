@@ -88,7 +88,12 @@ def main():
     for title, posts, queued in sections:
         if not posts:
             continue
-        send("sendMessage", {"text": f"━━━━━━━━━━━━━━\n{title} · {len(posts)}\n━━━━━━━━━━━━━━"})
+        h = send("sendMessage", {"text": f"━━━━━━━━━━━━━━\n{title} · {len(posts)}\n━━━━━━━━━━━━━━"})
+        # pinned headers = jump bar at the top of the chat: tap it to cycle between sections
+        try:
+            tg(token, "pinChatMessage", {"chat_id": chat, "message_id": h["message_id"], "disable_notification": True})
+        except RuntimeError as e:
+            print("pin:", e)
         for p in posts:
             text = p.get("tg_text") or p.get("text", "")
             label = p.get("label", p["id"])
