@@ -40,8 +40,12 @@
       "IMG20261206034137.jpg",
       "IMG20261206025214.jpg"
     ],
-    "status": "pending",
-    "label": "ТГ 1 · Гоа, такси, задержка"
+    "status": "posted",
+    "label": "ТГ 1 · Гоа, такси, задержка",
+    "done": {
+      "telegram": "426"
+    },
+    "posted_at": "2026-12-06T13:28:09+00:00"
   },
   {
     "id": "mumbai-2-metro",
