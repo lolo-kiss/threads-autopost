@@ -15,7 +15,7 @@ import os
 import re
 from pathlib import Path
 
-from publish import image_url, tg
+from publish import send_post_telegram, tg
 
 ROOT = Path(__file__).resolve().parent
 
@@ -52,15 +52,7 @@ def main():
     for header, p in items:
         text = p.get("tg_text") or p.get("text", "")
         tg(token, "sendMessage", {"chat_id": chat, "text": f"⬇️ {header} · {len(text)} зн."})
-        urls = [image_url(i, media_base) for i in p.get("images", [])]
-        if not urls:
-            tg(token, "sendMessage", {"chat_id": chat, "text": text})
-        elif len(urls) == 1:
-            tg(token, "sendPhoto", {"chat_id": chat, "photo": urls[0], "caption": text[:1024]})
-        else:
-            media = [{"type": "photo", "media": u} for u in urls[:10]]
-            media[0]["caption"] = text[:1024]
-            tg(token, "sendMediaGroup", {"chat_id": chat, "media": media})
+        send_post_telegram(p, token, chat, media_base)
         print("sent:", header)
 
 

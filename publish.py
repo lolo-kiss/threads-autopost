@@ -113,7 +113,42 @@ def tg(token, method, payload):
     return res["result"]
 
 
-def publish_telegram(post, token, chat_id, media_base):
+EMOJI_FILE = ROOT / "emoji.json"
+
+
+def custom_emoji_entities(text):
+    """Every emoji from emoji.json found in the text becomes a custom (premium) emoji entity.
+    Offsets are in UTF-16 code units, as Telegram wants."""
+    if not EMOJI_FILE.exists():
+        return []
+    emap = json.loads(EMOJI_FILE.read_text(encoding="utf-8"))
+    keys = sorted(emap, key=len, reverse=True)
+    ents, i = [], 0
+    u16 = lambda s: len(s.encode("utf-16-le")) // 2
+    while i < len(text):
+        for k in keys:
+            if text.startswith(k, i):
+                ents.append({"type": "custom_emoji", "offset": u16(text[:i]), "length": u16(k),
+                             "custom_emoji_id": emap[k]})
+                i += len(k)
+                break
+        else:
+            i += 1
+    return ents
+
+
+def tg_send(token, method, payload, text_key, entities_key):
+    """Send with custom emoji; if Telegram refuses them, send again with plain emoji."""
+    ents = custom_emoji_entities(payload.get(text_key, ""))
+    if ents:
+        try:
+            return tg(token, method, {**payload, entities_key: ents})
+        except RuntimeError as e:
+            print(f"  custom emoji refused, sending plain: {e}", file=sys.stderr)
+    return tg(token, method, payload)
+
+
+def send_post_telegram(post, token, chat_id, media_base):
     """Photo(s) with caption; if the text is longer than a caption allows,
     send the photo(s) first and the text as a separate message."""
     urls = [image_url(i, media_base) for i in post.get("images", [])]
@@ -121,24 +156,37 @@ def publish_telegram(post, token, chat_id, media_base):
     fits = len(text) <= TG_CAPTION_MAX
 
     if not urls:
-        msg = tg(token, "sendMessage", {"chat_id": chat_id, "text": text})
+        msg = tg_send(token, "sendMessage", {"chat_id": chat_id, "text": text}, "text", "entities")
         return str(msg["message_id"])
 
     caption = text if fits else ""
     if len(urls) == 1:
-        msg = tg(token, "sendPhoto", {"chat_id": chat_id, "photo": urls[0], "caption": caption})
+        msg = tg_send(token, "sendPhoto", {"chat_id": chat_id, "photo": urls[0], "caption": caption},
+                      "caption", "caption_entities")
         first_id = msg["message_id"]
     else:
         media = [{"type": "photo", "media": u} for u in urls[:10]]
+        ents = custom_emoji_entities(caption) if caption else []
         if caption:
             media[0]["caption"] = caption
-        msgs = tg(token, "sendMediaGroup", {"chat_id": chat_id, "media": media})
+        msgs = None
+        if ents:
+            try:
+                m0 = {**media[0], "caption_entities": ents}
+                msgs = tg(token, "sendMediaGroup", {"chat_id": chat_id, "media": [m0] + media[1:]})
+            except RuntimeError as e:
+                print(f"  custom emoji refused, sending plain: {e}", file=sys.stderr)
+        if msgs is None:
+            msgs = tg(token, "sendMediaGroup", {"chat_id": chat_id, "media": media})
         first_id = msgs[0]["message_id"]
 
     if not fits:
         for i in range(0, len(text), 4096):
-            tg(token, "sendMessage", {"chat_id": chat_id, "text": text[i:i + 4096]})
+            tg_send(token, "sendMessage", {"chat_id": chat_id, "text": text[i:i + 4096]}, "text", "entities")
     return str(first_id)
+
+
+publish_telegram = send_post_telegram
 
 
 def main():
