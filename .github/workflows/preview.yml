@@ -1,8 +1,20 @@
 name: Preview drafts in Telegram
 
-# Manual: sends pending queue posts and preview.json drafts to the owner's private chat with the bot.
+# Sends drafts (preview.json) and queued posts (queue.json) to the owner's private chat with the bot,
+# deleting what the previous run sent. Runs by hand and on every push that changes them.
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - preview.json
+      - queue.json
+
+concurrency:
+  group: preview
+  cancel-in-progress: true
+
+permissions:
+  contents: write
 
 jobs:
   preview:
@@ -17,3 +29,13 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TGBOT }}
           PREVIEW_CHAT_ID: ${{ secrets.PREVIEW_CHAT_ID }}
         run: python preview.py
+      - name: Save sent message ids
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain preview_state.json)" ]; then
+            git config user.name "threads-bot"
+            git config user.email "threads-bot@users.noreply.github.com"
+            git add preview_state.json
+            git commit -m "preview: sent message ids"
+            git pull --rebase -q && git push
+          fi

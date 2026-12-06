@@ -148,22 +148,24 @@ def tg_send(token, method, payload, text_key, entities_key):
     return tg(token, method, payload)
 
 
-def send_post_telegram(post, token, chat_id, media_base):
+def send_post_telegram(post, token, chat_id, media_base, return_all=False):
     """Photo(s) with caption; if the text is longer than a caption allows,
     send the photo(s) first and the text as a separate message."""
     urls = [image_url(i, media_base) for i in post.get("images", [])]
     text = post.get("tg_text") or post.get("text", "")
     fits = len(text) <= TG_CAPTION_MAX
 
+    all_ids = []
     if not urls:
         msg = tg_send(token, "sendMessage", {"chat_id": chat_id, "text": text}, "text", "entities")
-        return str(msg["message_id"])
+        return [msg["message_id"]] if return_all else str(msg["message_id"])
 
     caption = text if fits else ""
     if len(urls) == 1:
         msg = tg_send(token, "sendPhoto", {"chat_id": chat_id, "photo": urls[0], "caption": caption},
                       "caption", "caption_entities")
         first_id = msg["message_id"]
+        all_ids.append(first_id)
     else:
         media = [{"type": "photo", "media": u} for u in urls[:10]]
         ents = custom_emoji_entities(caption) if caption else []
@@ -179,11 +181,13 @@ def send_post_telegram(post, token, chat_id, media_base):
         if msgs is None:
             msgs = tg(token, "sendMediaGroup", {"chat_id": chat_id, "media": media})
         first_id = msgs[0]["message_id"]
+        all_ids.extend(m["message_id"] for m in msgs)
 
     if not fits:
         for i in range(0, len(text), 4096):
-            tg_send(token, "sendMessage", {"chat_id": chat_id, "text": text[i:i + 4096]}, "text", "entities")
-    return str(first_id)
+            r = tg_send(token, "sendMessage", {"chat_id": chat_id, "text": text[i:i + 4096]}, "text", "entities")
+            all_ids.append(r["message_id"])
+    return all_ids if return_all else str(first_id)
 
 
 publish_telegram = send_post_telegram
