@@ -67,6 +67,10 @@ def main():
         old = list(range(max(1, top - 400), top + 1))
         sent.clear()
     delete_ids(token, chat, old)
+    try:
+        tg(token, "unpinAllChatMessages", {"chat_id": chat})
+    except RuntimeError as e:
+        print("unpin:", e)
 
     # 2. collect
     queue = [p for p in json.loads((ROOT / "queue.json").read_text(encoding="utf-8"))
