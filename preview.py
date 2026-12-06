@@ -1,23 +1,27 @@
 """Show drafts and queued posts in the owner's private chat with the bot.
 
-Each run first deletes everything the previous run sent, then sends four sections:
-  ТГ · ЧЕРНОВИКИ (preview.json, target telegram)   — still being edited
-  ТГ · В ОТЛОЖКЕ (queue.json pending, telegram)     — approved, waiting for its time
-  THREADS · ЧЕРНОВИКИ / THREADS · В ОТЛОЖКЕ          — same for Threads
-Ids of sent messages are kept in preview_state.json (committed by the workflow).
+Incremental: only what changed is touched.
+  - unchanged post            -> left as is
+  - text changed, same photos -> caption/text edited in place
+  - status/time changed       -> its label line edited in place (✏️ черновик -> ✅ в отложке)
+  - photos changed or new     -> old messages deleted, post sent again (at the bottom)
+  - gone (posted or dropped)  -> deleted
+State (message ids, hashes) lives in preview_state.json, committed by the workflow.
 
 Env: TELEGRAM_BOT_TOKEN, PREVIEW_CHAT_ID (optional), GITHUB_REPOSITORY
 """
 
+import hashlib
 import json
 import os
 import re
 from pathlib import Path
 
-from publish import image_url, send_post_telegram, tg
+from publish import custom_emoji_entities, image_url, send_post_telegram, tg
 
 ROOT = Path(__file__).resolve().parent
 STATE = ROOT / "preview_state.json"
+h = lambda x: hashlib.sha1(json.dumps(x, ensure_ascii=False).encode()).hexdigest()[:12]
 
 
 def find_private_chat(token):
@@ -28,19 +32,13 @@ def find_private_chat(token):
     return chats[-1]["id"]
 
 
-def delete_ids(token, chat, ids):
-    ids = sorted(set(ids))
-    for i in range(0, len(ids), 100):
-        try:
-            tg(token, "deleteMessages", {"chat_id": chat, "message_ids": ids[i:i + 100]})
-        except RuntimeError as e:
-            print("delete:", e)
-
-
-def ids_of(res):
-    if isinstance(res, list):
-        return [m["message_id"] for m in res]
-    return [res["message_id"]]
+def safe(token, method, payload):
+    try:
+        return tg(token, method, payload)
+    except RuntimeError as e:
+        if "message is not modified" not in str(e):
+            print(f"{method}: {e}")
+        return None
 
 
 def main():
@@ -51,70 +49,81 @@ def main():
     state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
     chat = os.environ.get("PREVIEW_CHAT_ID") or state.get("chat") or find_private_chat(token)
     media_base = f"https://raw.githubusercontent.com/{os.environ.get('GITHUB_REPOSITORY', 'OWNER/REPO')}/main/media"
+    posts_state = state.get("posts", {})
 
-    sent = []
+    # first run of the incremental version: clear the old full dump
+    if "posts" not in state and state.get("sent"):
+        safe(token, "deleteMessages", {"chat_id": chat, "message_ids": state["sent"][:100]})
+        for i in range(100, len(state["sent"]), 100):
+            safe(token, "deleteMessages", {"chat_id": chat, "message_ids": state["sent"][i:i + 100]})
+        safe(token, "unpinAllChatMessages", {"chat_id": chat})
 
-    def send(method, payload):
-        r = tg(token, method, {"chat_id": chat, **payload})
-        sent.extend(ids_of(r))
-        return r
-
-    # 1. delete what the previous run sent (first run: sweep the recent history once)
-    old = state.get("sent", [])
-    if not old and not state.get("swept"):
-        probe = send("sendMessage", {"text": "…"})
-        top = probe["message_id"]
-        old = list(range(max(1, top - 400), top + 1))
-        sent.clear()
-    delete_ids(token, chat, old)
-    try:
-        tg(token, "unpinAllChatMessages", {"chat_id": chat})
-    except RuntimeError as e:
-        print("unpin:", e)
-
-    # 2. collect
     queue = [p for p in json.loads((ROOT / "queue.json").read_text(encoding="utf-8"))
              if p.get("status", "pending") == "pending"]
     drafts = json.loads((ROOT / "preview.json").read_text(encoding="utf-8")) if (ROOT / "preview.json").exists() else []
     is_tg = lambda p: "telegram" in p.get("targets", ["threads"])
-    sections = [
-        ("✏️ ТГ · ЧЕРНОВИКИ (правим)", [p for p in drafts if is_tg(p)], False),
-        ("✅ ТГ · В ОТЛОЖКЕ (согласовано)", sorted([p for p in queue if is_tg(p)], key=lambda p: p["time"]), True),
-        ("✏️ THREADS · ЧЕРНОВИКИ (правим)", [p for p in drafts if not is_tg(p)], False),
-        ("✅ THREADS · В ОТЛОЖКЕ (согласовано)", sorted([p for p in queue if not is_tg(p)], key=lambda p: p["time"]), True),
-    ]
+    current = [(p, False) for p in drafts] + [(p, True) for p in sorted(queue, key=lambda p: p["time"])]
+    # TG first, then Threads; inside each, drafts then queued
+    current.sort(key=lambda x: (not is_tg(x[0]), x[1]))
 
-    # 3. send
-    for title, posts, queued in sections:
-        if not posts:
-            continue
-        h = send("sendMessage", {"text": f"━━━━━━━━━━━━━━\n{title} · {len(posts)}\n━━━━━━━━━━━━━━"})
-        # pinned headers = jump bar at the top of the chat: tap it to cycle between sections
-        try:
-            tg(token, "pinChatMessage", {"chat_id": chat, "message_id": h["message_id"], "disable_notification": True})
-        except RuntimeError as e:
-            print("pin:", e)
-        for p in posts:
-            text = p.get("tg_text") or p.get("text", "")
-            label = p.get("label", p["id"])
-            when = f" · {p['time'][5:16].replace('T', ' ')} МСК" if queued else ""
-            send("sendMessage", {"text": f"⬇️ {label}{when} · {len(text)} зн."})
-            if is_tg(p):
-                r = send_post_telegram(p, token, chat, media_base, return_all=True)
-                sent.extend(r)
-            else:
-                urls = [image_url(i, media_base) for i in p.get("images", [])]
-                if not urls:
-                    send("sendMessage", {"text": text})
-                elif len(urls) == 1:
-                    send("sendPhoto", {"photo": urls[0], "caption": text})
+    def label_text(p, queued):
+        text = p.get("tg_text") or p.get("text", "")
+        where = "ТГ" if is_tg(p) else "THREADS"
+        status = f"✅ В ОТЛОЖКЕ · {p['time'][5:16].replace('T', ' ')} МСК" if queued else "✏️ ЧЕРНОВИК"
+        return f"{'📣' if is_tg(p) else '🧵'} {where} · {status}\n{p.get('label', p['id'])} · {len(text)} зн."
+
+    seen = set()
+    for p, queued in current:
+        pid = p["id"]
+        seen.add(pid)
+        text = p.get("tg_text") or p.get("text", "")
+        st = posts_state.get(pid)
+        lbl = label_text(p, queued)
+        img_hash = h(p.get("images", []))
+
+        if st and st["img"] == img_hash:
+            if st["label"] != lbl:
+                safe(token, "editMessageText", {"chat_id": chat, "message_id": st["label_id"], "text": lbl})
+                st["label"] = lbl
+            if st["text"] != h(text):
+                first = st["ids"][0]
+                ents = custom_emoji_entities(text) if is_tg(p) else []
+                if p.get("images"):
+                    r = safe(token, "editMessageCaption", {"chat_id": chat, "message_id": first, "caption": text,
+                                                           **({"caption_entities": ents} if ents else {})})
                 else:
-                    media = [{"type": "photo", "media": u} for u in urls[:10]]
-                    media[0]["caption"] = text
-                    send("sendMediaGroup", {"media": media})
-            print("sent:", title, label)
+                    r = safe(token, "editMessageText", {"chat_id": chat, "message_id": first, "text": text,
+                                                        **({"entities": ents} if ents else {})})
+                if r is not None:
+                    st["text"] = h(text)
+                    print("edited:", pid)
+            continue
 
-    STATE.write_text(json.dumps({"chat": chat, "sent": sent, "swept": True}) + "\n", encoding="utf-8")
+        # new post, or photos changed: (re)send
+        if st:
+            safe(token, "deleteMessages", {"chat_id": chat, "message_ids": [st["label_id"]] + st["ids"]})
+        lab = tg(token, "sendMessage", {"chat_id": chat, "text": lbl})
+        if is_tg(p):
+            ids = send_post_telegram(p, token, chat, media_base, return_all=True)
+        else:
+            urls = [image_url(i, media_base) for i in p.get("images", [])]
+            if not urls:
+                ids = [tg(token, "sendMessage", {"chat_id": chat, "text": text})["message_id"]]
+            elif len(urls) == 1:
+                ids = [tg(token, "sendPhoto", {"chat_id": chat, "photo": urls[0], "caption": text})["message_id"]]
+            else:
+                media = [{"type": "photo", "media": u} for u in urls[:10]]
+                media[0]["caption"] = text
+                ids = [x["message_id"] for x in tg(token, "sendMediaGroup", {"chat_id": chat, "media": media})]
+        posts_state[pid] = {"label_id": lab["message_id"], "ids": ids, "img": img_hash, "text": h(text), "label": lbl}
+        print("sent:", pid)
+
+    for pid in [k for k in posts_state if k not in seen]:
+        st = posts_state.pop(pid)
+        safe(token, "deleteMessages", {"chat_id": chat, "message_ids": [st["label_id"]] + st["ids"]})
+        print("removed:", pid)
+
+    STATE.write_text(json.dumps({"chat": chat, "posts": posts_state}, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
