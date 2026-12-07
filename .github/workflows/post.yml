@@ -1,8 +1,12 @@
 name: Post to Threads
 
+# One long job (~5.5 h) waits for each queued post and publishes it at its exact time
+# (loop.py), then re-dispatches this workflow so a job is always waiting.
+# The cron is only a backup that restarts the chain if it ever breaks:
+# GitHub fires it just every few hours on this repo.
 on:
   schedule:
-    - cron: "*/15 * * * *"   # every 15 min (public repo: Actions are free; GitHub may delay a few minutes)
+    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -11,35 +15,30 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   post:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Publish due posts
+      - name: Post queued items at their exact time
         env:
           THREADS_TOKEN: ${{ secrets.THREADS_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TGBOT }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python publish.py
-      - name: Remove posted items from the bot preview
+          PREVIEW_CHAT_ID: ${{ secrets.PREVIEW_CHAT_ID }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          git config user.name "threads-bot"
+          git config user.email "threads-bot@users.noreply.github.com"
+          python loop.py
+      - name: Start the next waiting job
         if: always()
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TGBOT }}
-          PREVIEW_CHAT_ID: ${{ secrets.PREVIEW_CHAT_ID }}
-        run: |
-          if ! git diff --quiet queue.json; then python preview.py || true; fi
-      - name: Save queue state
-        if: always()
-        run: |
-          if ! git diff --quiet queue.json; then
-            git config user.name "threads-bot"
-            git config user.email "threads-bot@users.noreply.github.com"
-            git add queue.json preview_state.json
-            git commit -m "queue: update after posting"
-            git pull --rebase -q && git push
-          fi
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run post.yml --repo "${{ github.repository }}" --ref main
