@@ -26,13 +26,20 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TGBOT }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python publish.py
+      - name: Remove posted items from the bot preview
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TGBOT }}
+          PREVIEW_CHAT_ID: ${{ secrets.PREVIEW_CHAT_ID }}
+        run: |
+          if ! git diff --quiet queue.json; then python preview.py || true; fi
       - name: Save queue state
         if: always()
         run: |
           if ! git diff --quiet queue.json; then
             git config user.name "threads-bot"
             git config user.email "threads-bot@users.noreply.github.com"
-            git add queue.json
+            git add queue.json preview_state.json
             git commit -m "queue: update after posting"
             git pull --rebase -q && git push
           fi
