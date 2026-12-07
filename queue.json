@@ -101,8 +101,12 @@
       "IMG20261206082451.jpg",
       "IMG20261206083524.jpg"
     ],
-    "status": "pending",
-    "label": "ТГ 4 · фанаты, Starbucks"
+    "status": "posted",
+    "label": "ТГ 4 · фанаты, Starbucks",
+    "done": {
+      "telegram": "441"
+    },
+    "posted_at": "2026-12-07T18:08:00+00:00"
   },
   {
     "id": "mumbai-5-metro-food",
