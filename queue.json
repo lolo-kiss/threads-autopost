@@ -119,7 +119,11 @@
     "images": [
       "meme-slavyane.jpg"
     ],
-    "status": "pending"
+    "status": "posted",
+    "done": {
+      "telegram": "454"
+    },
+    "posted_at": "2026-12-08T08:40:00+00:00"
   },
   {
     "id": "mumbai-6-prices-bag",
