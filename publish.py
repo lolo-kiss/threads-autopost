@@ -20,7 +20,9 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-API = "https://graph.threads.net/v1.0"
+import tg_user
+
+API ="https://graph.threads.net/v1.0"
 ROOT = Path(__file__).resolve().parent
 QUEUE = ROOT / "queue.json"
 MAX_ATTEMPTS = 3
@@ -236,6 +238,9 @@ def main():
                     if threads_user is None:
                         threads_user = api("GET", "me", {"fields": "id", "access_token": token})["id"]
                     done[target] = publish(post, token, threads_user, media_base)
+                elif target == "telegram" and tg_user.enabled():
+                    # from Valerii's Premium account: keeps premium emoji (bots get them stripped)
+                    done[target] = tg_user.send_post(post)
                 elif target == "telegram":
                     if not (tg_token and tg_chat):
                         raise RuntimeError("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set")

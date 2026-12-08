@@ -15,12 +15,14 @@ import hashlib
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 from publish import custom_emoji_entities, image_url, send_post_telegram, tg
 
 ROOT = Path(__file__).resolve().parent
 STATE = ROOT / "preview_state.json"
+REFRESH_AFTER = 40 * 3600  # seconds; Telegram lets a bot delete its own messages only within 48 h
 h = lambda x: hashlib.sha1(json.dumps(x, ensure_ascii=False).encode()).hexdigest()[:12]
 
 
@@ -81,7 +83,9 @@ def main():
         lbl = label_text(p, queued)
         img_hash = h(p.get("images", []))
 
-        if st and st["img"] == img_hash:
+        # bots can delete their messages only for 48 h: refresh older previews so they stay deletable
+        stale = st and time.time() - st.get("sent_at", 0) > REFRESH_AFTER
+        if st and st["img"] == img_hash and not stale:
             if st["label"] != lbl:
                 safe(token, "editMessageText", {"chat_id": chat, "message_id": st["label_id"], "text": lbl})
                 st["label"] = lbl
@@ -115,7 +119,8 @@ def main():
                 media = [{"type": "photo", "media": u} for u in urls[:10]]
                 media[0]["caption"] = text
                 ids = [x["message_id"] for x in tg(token, "sendMediaGroup", {"chat_id": chat, "media": media})]
-        posts_state[pid] = {"label_id": lab["message_id"], "ids": ids, "img": img_hash, "text": h(text), "label": lbl}
+        posts_state[pid] = {"label_id": lab["message_id"], "ids": ids, "img": img_hash, "text": h(text), "label": lbl,
+                            "sent_at": int(time.time())}
         print("sent:", pid)
 
     for pid in [k for k in posts_state if k not in seen]:

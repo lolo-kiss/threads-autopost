@@ -49,9 +49,20 @@ def next_due():
     return min(times) if times else None
 
 
+def refresh_preview(msg):
+    try:
+        import preview
+        preview.main()
+    except BaseException as e:  # preview must never stop posting
+        print("preview:", e, file=sys.stderr)
+    save(msg)
+
+
 def main():
     end = time.time() + RUNTIME
-    last_pull = 0
+    pull()
+    refresh_preview("preview: refresh old previews")  # keeps bot previews young enough to delete
+    last_pull = time.time()
     while time.time() < end:
         if time.time() - last_pull > PULL_EVERY:
             pull()
@@ -62,12 +73,7 @@ def main():
             before = (ROOT / "queue.json").read_text(encoding="utf-8")
             publish.main()
             if (ROOT / "queue.json").read_text(encoding="utf-8") != before:
-                try:
-                    import preview
-                    preview.main()
-                except BaseException as e:  # preview must never stop posting
-                    print("preview:", e, file=sys.stderr)
-                save("queue: update after posting")
+                refresh_preview("queue: update after posting")
             continue
         wait = PULL_EVERY if not nd else min(PULL_EVERY, (nd - now).total_seconds())
         time.sleep(max(1, min(wait, end - time.time())))
