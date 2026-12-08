@@ -167,10 +167,10 @@
     "images": [
       "IMG20261206014947.jpg"
     ],
-    "status": "pending",
+    "status": "failed",
     "done": {},
-    "attempts": 2,
-    "error": "threads: GET me -> HTTP 400: {\"error\":{\"message\":\"API access blocked.\",\"code\":200,\"type\":\"OAuthException\",\"error_subcode\":5258005,\"fbtrace_id\":\"AHSgkarqDNSIu8wzbSjTvGl\"}}"
+    "attempts": 3,
+    "error": "threads: GET me -> HTTP 400: {\"error\":{\"message\":\"API access blocked.\",\"code\":200,\"type\":\"OAuthException\",\"error_subcode\":5258005,\"fbtrace_id\":\"ATRLEN1dVMXFmviKe-W_voi\"}}"
   },
   {
     "id": "th-mumbai-3",
