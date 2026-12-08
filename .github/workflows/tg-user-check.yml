@@ -1,0 +1,46 @@
+name: Telegram user check
+
+# Manual: logs in with TG_SESSION (Valerii's own account) and checks it can post
+# to the channel. Posts nothing.
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q "telethon>=1.36,<2"
+      - name: Login and channel rights
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          TG_CHANNEL: ${{ secrets.TG_CHANNEL }}
+        run: |
+          python3 - <<'EOF'
+          import asyncio, os
+          from telethon import TelegramClient
+          from telethon.sessions import StringSession
+
+          async def main():
+              c = TelegramClient(StringSession(os.environ["TG_SESSION"]),
+                                 int(os.environ["TG_API_ID"]), os.environ["TG_API_HASH"])
+              await c.connect()
+              if not await c.is_user_authorized():
+                  raise SystemExit("TG_SESSION is not authorized")
+              me = await c.get_me()
+              print("account:", me.first_name, "premium:", getattr(me, "premium", None))
+              ch = os.environ.get("TG_CHANNEL") or "tapkisannye"
+              if ch.lstrip("-").isdigit():
+                  ch = int(ch)
+                  await c.get_dialogs(limit=200)
+              ent = await c.get_entity(ch)
+              perms = await c.get_permissions(ent, "me")
+              print("channel:", ent.title, "| creator:", perms.is_creator, "| can post:", perms.post_messages or perms.is_creator)
+              await c.disconnect()
+
+          asyncio.run(main())
+          EOF
