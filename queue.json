@@ -147,7 +147,10 @@
     ],
     "text": "Такси в Гоа это пиздище. Не забронировал за час, нахуй был послан. Должен был таксисту 2200, наскрёб последние 1800, он ещё 300 просит. Узнал, что я лечу в Таиланд: то есть на Таиланд деньги есть, а на такси нет? Чувак, налички нема, иди нахуй..",
     "images": [],
-    "status": "pending"
+    "status": "pending",
+    "done": {},
+    "attempts": 1,
+    "error": "threads: GET me -> HTTP 400: {\"error\":{\"message\":\"API access blocked.\",\"code\":200,\"type\":\"OAuthException\",\"error_subcode\":5258005,\"fbtrace_id\":\"AEZOvf7_MMqOgpz69iRMJYP\"}}"
   },
   {
     "id": "th-mumbai-2",
