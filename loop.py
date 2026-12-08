@@ -44,7 +44,7 @@ def save(msg):
 
 def next_due():
     q = json.loads((ROOT / "queue.json").read_text(encoding="utf-8"))
-    times = [datetime.fromisoformat(p["time"]) for p in q
+    times = [publish.ready_at(p) for p in q
              if p.get("status", "pending") == "pending" and p.get("attempts", 0) < publish.MAX_ATTEMPTS]
     return min(times) if times else None
 

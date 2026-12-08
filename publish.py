@@ -12,12 +12,13 @@ Env:
 
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import tg_user
@@ -26,6 +27,15 @@ API ="https://graph.threads.net/v1.0"
 ROOT = Path(__file__).resolve().parent
 QUEUE = ROOT / "queue.json"
 MAX_ATTEMPTS = 3
+RETRY_MINUTES = 30  # pause between attempts, so a failing API isn't hammered
+
+
+def ready_at(post):
+    """When the post may be tried: its time, or later if it is waiting out a retry pause."""
+    t = datetime.fromisoformat(post["time"])
+    if post.get("retry_after"):
+        t = max(t, datetime.fromisoformat(post["retry_after"]))
+    return t
 
 
 def api(method, path, params):
@@ -211,7 +221,7 @@ def main():
     now = datetime.now(timezone.utc)
     due = [p for p in queue
            if p.get("status", "pending") == "pending"
-           and datetime.fromisoformat(p["time"]) <= now
+           and ready_at(p) <= now
            and p.get("attempts", 0) < MAX_ATTEMPTS]
     due.sort(key=lambda p: datetime.fromisoformat(p["time"]))
 
@@ -255,13 +265,17 @@ def main():
         if errors:
             post["attempts"] = post.get("attempts", 0) + 1
             post["error"] = " | ".join(errors)[:500]
-            if post["attempts"] >= MAX_ATTEMPTS:
+            post["retry_after"] = (datetime.now(timezone.utc)
+                                   + timedelta(minutes=RETRY_MINUTES * post["attempts"])).isoformat(timespec="seconds")
+            # account/app blocked or token dead: retrying only looks more suspicious to Meta
+            if post["attempts"] >= MAX_ATTEMPTS or re.search(r"access blocked|OAuthException", post["error"]):
                 post["status"] = "failed"
             failed = True
         else:
             post["status"] = "posted"
             post["posted_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             post.pop("error", None)
+            post.pop("retry_after", None)
 
     if not dry:
         QUEUE.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
