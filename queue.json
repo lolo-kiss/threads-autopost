@@ -136,7 +136,11 @@
     "images": [
       "meme-degroid.jpg"
     ],
-    "status": "pending"
+    "status": "posted",
+    "done": {
+      "telegram": "455"
+    },
+    "posted_at": "2026-12-08T16:41:00+00:00"
   },
   {
     "id": "th-mumbai-1",
