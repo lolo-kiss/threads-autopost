@@ -42,12 +42,17 @@ def find_private_chat(token):
 
 
 def safe(token, method, payload):
-    try:
-        return tg(token, method, payload)
-    except RuntimeError as e:
-        if "message is not modified" not in str(e):
-            print(f"{method}: {e}")
-        return None
+    for attempt in range(5):
+        try:
+            return tg(token, method, payload)
+        except RuntimeError as e:
+            if "message is not modified" not in str(e):
+                print(f"{method}: {e}")
+            return None
+        except OSError as e:  # connection reset / timeout: wait and retry
+            print(f"{method}: {e}, retry {attempt + 1}")
+            time.sleep(3 * (attempt + 1))
+    return None
 
 
 def main():
