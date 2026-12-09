@@ -56,6 +56,20 @@ def _local_file(item, tmpdir):
     return str(dst)
 
 
+def _expected_emoji(text):
+    emap = json.loads(EMOJI_FILE.read_text(encoding="utf-8")) if EMOJI_FILE.exists() else {}
+    return sum(text.count(k) for k in emap)
+
+
+def _check_emoji(msgs, want):
+    """Premium emoji can be dropped silently; count what actually went out."""
+    from telethon.tl.types import MessageEntityCustomEmoji
+    got = sum(isinstance(e, MessageEntityCustomEmoji) for m in msgs for e in (m.entities or []))
+    if got < want:
+        import publish
+        publish.WARNINGS.append(f"премиум-смайлы: ушло {got} из {want}")
+
+
 async def _send(post):
     from telethon import TelegramClient
     from telethon.sessions import StringSession
@@ -77,21 +91,27 @@ async def _send(post):
         entity = await client.get_entity(channel)
         with tempfile.TemporaryDirectory() as tmp:
             files = [_local_file(i, tmp) for i in post.get("images", [])][:10]
+            want = _expected_emoji(text)
+            sent = []
             if not files:
                 msg = await client.send_message(entity, to_html(text), parse_mode="html", link_preview=False)
+                _check_emoji([msg], want)
                 return str(msg.id)
             caption = to_html(text) if fits else ""
             if len(files) == 1:
                 msg = await client.send_file(entity, files[0], caption=caption, parse_mode="html")
                 first = msg.id
+                sent.append(msg)
             else:
                 msgs = await client.send_file(entity, files, caption=[caption] + [""] * (len(files) - 1),
                                               parse_mode="html")
                 first = msgs[0].id
+                sent.extend(msgs)
             if not fits:
                 for i in range(0, len(text), 4096):
-                    await client.send_message(entity, to_html(text[i:i + 4096]), parse_mode="html",
-                                              link_preview=False)
+                    sent.append(await client.send_message(entity, to_html(text[i:i + 4096]), parse_mode="html",
+                                                          link_preview=False))
+            _check_emoji(sent, want)
             return str(first)
     finally:
         await client.disconnect()

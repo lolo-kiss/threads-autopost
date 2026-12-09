@@ -27,7 +27,8 @@ API ="https://graph.threads.net/v1.0"
 ROOT = Path(__file__).resolve().parent
 QUEUE = ROOT / "queue.json"
 MAX_ATTEMPTS = 3
-RETRY_MINUTES = 30  # pause between attempts, so a failing API isn't hammered
+RETRY_MINUTES = 5  # pause between attempts (5, then 10 min), so a failing API isn't hammered
+WARNINGS = []  # problems that did not stop the post (e.g. premium emoji lost); sent to Valerii
 
 
 def ready_at(post):
@@ -157,6 +158,7 @@ def tg_send(token, method, payload, text_key, entities_key):
             return tg(token, method, {**payload, entities_key: ents})
         except RuntimeError as e:
             print(f"  custom emoji refused, sending plain: {e}", file=sys.stderr)
+            WARNINGS.append(f"премиум-смайлы не прошли, ушли обычные ({str(e)[:150]})")
     return tg(token, method, payload)
 
 
@@ -203,6 +205,24 @@ def send_post_telegram(post, token, chat_id, media_base, return_all=False):
 
 
 publish_telegram = send_post_telegram
+
+
+def alert(text):
+    """DM Valerii through the bot right away; never let this break posting."""
+    m = re.search(r"\d+:[A-Za-z0-9_-]{30,}", os.environ.get("TELEGRAM_BOT_TOKEN", ""))
+    chat = os.environ.get("PREVIEW_CHAT_ID")
+    if not chat:
+        try:
+            chat = json.loads((ROOT / "preview_state.json").read_text(encoding="utf-8")).get("chat")
+        except Exception:
+            chat = None
+    if not (m and chat):
+        print("alert: no bot token / chat, not sent", file=sys.stderr)
+        return
+    try:
+        tg(m.group(0), "sendMessage", {"chat_id": chat, "text": text[:4000]})
+    except Exception as e:
+        print(f"alert: {e}", file=sys.stderr)
 
 
 def main():
@@ -270,12 +290,19 @@ def main():
             # account/app blocked or token dead: retrying only looks more suspicious to Meta
             if post["attempts"] >= MAX_ATTEMPTS or re.search(r"access blocked|OAuthException", post["error"]):
                 post["status"] = "failed"
+                what = "ОСТАНОВЛЕН, сам больше не повторю"
+            else:
+                what = f"попытка {post['attempts']}/{MAX_ATTEMPTS}, повтор через {RETRY_MINUTES * post['attempts']} мин"
+            alert(f"⚠️ Отложка: пост {post['id']} ({post['time']}) не вышел — {what}.\n\n{post['error']}")
             failed = True
         else:
             post["status"] = "posted"
             post["posted_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             post.pop("error", None)
             post.pop("retry_after", None)
+        if WARNINGS:
+            alert(f"⚠️ Отложка: пост {post['id']} вышел, но: " + "; ".join(WARNINGS))
+            WARNINGS.clear()
 
     if not dry:
         QUEUE.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
