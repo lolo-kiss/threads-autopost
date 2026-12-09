@@ -17,6 +17,13 @@ import os
 import re
 import time
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
+
+LOCAL_TZ = timezone(timedelta(hours=7))  # owner's local time (Bangkok)
+
+
+def local_time(iso):
+    return datetime.fromisoformat(iso).astimezone(LOCAL_TZ).strftime("%d.%m %H:%M")
 
 from publish import custom_emoji_entities, image_url, send_post_telegram, tg
 
@@ -71,7 +78,7 @@ def main():
     def label_text(p, queued):
         text = p.get("tg_text") or p.get("text", "")
         where = "ТГ" if is_tg(p) else "THREADS"
-        status = f"✅ В ОТЛОЖКЕ · {p['time'][5:16].replace('T', ' ')} МСК" if queued else "✏️ ЧЕРНОВИК"
+        status = f"✅ В ОТЛОЖКЕ · {local_time(p['time'])} (Бангкок)" if queued else "✏️ ЧЕРНОВИК"
         return f"{'📣' if is_tg(p) else '🧵'} {where} · {status}\n{p.get('label', p['id'])} · {len(text)} зн."
 
     seen = set()
