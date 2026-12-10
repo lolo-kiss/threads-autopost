@@ -364,7 +364,11 @@
       "IMG20261208212857.jpg",
       "IMG20261208212900.jpg"
     ],
-    "status": "pending"
+    "status": "posted",
+    "done": {
+      "telegram": "464"
+    },
+    "posted_at": "2026-12-10T09:38:03+00:00"
   },
   {
     "id": "th-bkk-2",
