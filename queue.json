@@ -400,7 +400,11 @@
     "images": [
       "IMG20261209161814.jpg"
     ],
-    "status": "pending"
+    "status": "posted",
+    "done": {
+      "telegram": "467"
+    },
+    "posted_at": "2026-12-10T17:52:01+00:00"
   },
   {
     "id": "th-bkk-3",
