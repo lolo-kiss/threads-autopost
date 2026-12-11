@@ -272,7 +272,11 @@
       "IMG20261206083515.jpg",
       "IMG20261206083524.jpg"
     ],
-    "status": "pending"
+    "status": "posted",
+    "done": {
+      "threads": "17918198289287927"
+    },
+    "posted_at": "2026-12-11T16:33:26+00:00"
   },
   {
     "id": "th-mumbai-9",
