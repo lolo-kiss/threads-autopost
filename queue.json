@@ -439,7 +439,11 @@
       "IMG20261208195552.jpg",
       "IMG20261208195554.jpg"
     ],
-    "status": "pending"
+    "status": "posted",
+    "done": {
+      "telegram": "470"
+    },
+    "posted_at": "2026-12-11T10:21:03+00:00"
   },
   {
     "id": "th-bkk-4",
