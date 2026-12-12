@@ -508,7 +508,11 @@
     "images": [
       "IMG20261208210619.jpg"
     ],
-    "status": "pending"
+    "status": "posted",
+    "done": {
+      "telegram": "482"
+    },
+    "posted_at": "2026-12-12T10:04:01+00:00"
   },
   {
     "id": "th-bkk-6",
